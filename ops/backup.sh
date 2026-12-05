@@ -26,7 +26,10 @@ if [[ "${1:-}" != --local-only ]]; then
   export RESTIC_PASSWORD_FILE=/etc/nuc-router-backup/restic-password
   repo=sftp:patrick@10.0.0.50:/mnt/data2/backups/nuc/restic
   sftp_args='-i /home/patrick/.ssh/id_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/root/.ssh/known_hosts'
-  restic -r "$repo" -o "sftp.args=$sftp_args" backup --tag aski "$dump" "$manifest" "$data/artifacts" "$config" /srv/deploy/aski/compose.json /srv/deploy/aski/profile.json
+  deployer=/srv/apps/aski/deploy
+  # restic only warns about a missing path, so a moved deployer file must fail the backup.
+  [[ -f "$deployer/compose.json" && -f "$deployer/profile.json" ]] || { echo "missing $deployer/{compose,profile}.json" >&2; exit 1; }
+  restic -r "$repo" -o "sftp.args=$sftp_args" backup --tag aski "$dump" "$manifest" "$data/artifacts" "$config" "$deployer/compose.json" "$deployer/profile.json"
   restic -r "$repo" -o "sftp.args=$sftp_args" forget --tag aski --group-by host,tags --keep-daily 30
 fi
 find "$backups" -maxdepth 1 -type f -name 'aski-*' -mtime +30 -delete
