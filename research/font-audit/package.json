@@ -8,6 +8,6 @@
     "check": "node audit.mjs --check"
   },
   "devDependencies": {
-    "figlet": "1.12.0"
+    "figlet": "1.13.0"
   }
 }
