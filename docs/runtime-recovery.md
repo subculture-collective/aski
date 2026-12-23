@@ -1,14 +1,14 @@
 # Runtime placement and recovery
 
-Decision for [#34](https://github.com/subculture-collective/aski/issues/34), 2026-11-09. Recommend NUC for the application and private persistence, Almaz for the existing ingress boundary, and Kvant for source/build work. Soyuz remains a client. This record and its rehearsal do not provision or deploy aski.
+Decision for [#34](https://github.com/subculture-collective/aski/issues/34), 2026-11-09. Recommend the production server for the application and private persistence, the edge server for the existing ingress boundary, and the development host for source/build work. The Mac workstation remains a client. This record and its rehearsal do not provision or deploy aski.
 
 ## Current deployment, 2026-11-14
 
-https://aski.subcult.tv serves the studio, the about page and the account API (sign-in, account library and image files). Three containers run on NUC in the Compose project `aski`:
+https://aski.subcult.tv serves the studio, the about page and the account API (sign-in, account library and image files). Three containers run on the production server in the Compose project `aski`:
 
 | Service | Container | Image | Networks | Notes |
 | --- | --- | --- | --- | --- |
-| web | `aski-web-1` | `fleet-deploy/aski/web:<revision>` (`Dockerfile`, default target) | `default` (published `10.0.0.56:3096`), `private` | nginx as UID 101, read-only, `/tmp` tmpfs. Serves the static files and proxies `/api/` to `api:4181`; if the API does not answer, `/api/` returns 503 and the studio hides sign-in. Trusts `X-Forwarded-For` only from Almaz (`10.0.0.200`) and passes the client address to the API as `X-Real-IP`. |
+| web | `aski-web-1` | `fleet-deploy/aski/web:<revision>` (`Dockerfile`, default target) | `default` (published `192.0.2.56:3096`), `private` | nginx as UID 101, read-only, `/tmp` tmpfs. Serves the static files and proxies `/api/` to `api:4181`; if the API does not answer, `/api/` returns 503 and the studio hides sign-in. Trusts `X-Forwarded-For` only from the edge server (`192.0.2.200`) and passes the client address to the API as `X-Real-IP`. |
 | api | `aski-api-1` | `fleet-deploy/aski/api:<revision>` (`--target api`) | `private`, `egress` | Node 24 as UID 10001, read-only, `/tmp` tmpfs, 512 MiB. Applies migrations at start, then serves `/api/*`; `/api/readyz` checks the database and the file root. Reads `/srv/apps/config/aski/runtime.env`; image files in `/srv/apps/data/aski/artifacts` (mounted at `/data/artifacts`). |
 | postgres | `aski-postgres-1` | `postgres:17-alpine` (`sha256:266d3c25…`) | `private` | Data in `/srv/apps/data/aski/postgres`; password from `/srv/apps/config/aski/secrets/postgres_password`. No published port. Not part of releases. |
 
@@ -16,25 +16,25 @@ https://aski.subcult.tv serves the studio, the about page and the account API (s
 
 | Piece | Where |
 | --- | --- |
-| Ingress guard | `aski-ingress-guard.service` adds `ASKI-INGRESS` to DOCKER-USER: only Almaz (`10.0.0.200`) reaches port 3096. |
-| Edge | Almaz `/opt/server/management/config/caddy/sites/aski.Caddyfile`, imported after Byl's in the main Caddyfile. Request bodies are limited to 34 MB for `/api/*` and 64 KB for everything else. |
-| Runtime configuration | `/srv/apps/config/aski/runtime.env` (owner `patrick`, 0600) holds `DATABASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `TRUSTED_PROXY_CIDRS`, `BREVO_API_KEY`, `MAIL_FROM_EMAIL` (`info@subcult.tv`), `MAIL_FROM_NAME` and `ARTIFACT_ROOT`. The database password and auth secret were generated on NUC. |
-| Mail | Brevo transactional API. The key is the one the subcult.tv API on NUC already uses (`/srv/apps/subcult-tv-api/deploy/api.env`); `subcult.tv` is an authenticated Brevo domain. A dedicated aski key, created in the Brevo dashboard, would let this one be revoked separately. |
+| Ingress guard | `aski-ingress-guard.service` adds `ASKI-INGRESS` to DOCKER-USER: only the edge server (`192.0.2.200`) reaches port 3096. |
+| Edge | The edge server `$SERVER_ROOT/management/config/caddy/sites/aski.Caddyfile`, imported after Byl's in the main Caddyfile. Request bodies are limited to 34 MB for `/api/*` and 64 KB for everything else. |
+| Runtime configuration | `/srv/apps/config/aski/runtime.env` (owner `patrick`, 0600) holds `DATABASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `TRUSTED_PROXY_CIDRS`, `BREVO_API_KEY`, `MAIL_FROM_EMAIL` (`info@subcult.tv`), `MAIL_FROM_NAME` and `ARTIFACT_ROOT`. The database password and auth secret were generated on the production server. |
+| Mail | Brevo transactional API. The key is the one the subcult.tv API on the production server already uses (`/srv/apps/subcult-tv-api/deploy/api.env`); `subcult.tv` is an authenticated Brevo domain. A dedicated aski key, created in the Brevo dashboard, would let this one be revoked separately. |
 | Deployer | fleet-deploy receiver `a59796d` as `patrick`, profile and Compose baseline in `/srv/apps/aski/deploy/`, registration in `/srv/apps/projects/aski/registration.json`. The profile manages `web` and `api`; `postgres` is in the baseline but never redeployed by a release. |
 | Releases | `.github/workflows/deploy.yml` on every push to `main`, through the GitHub `production` environment (main only) with `HOMELAB_DEPLOY_KEY`, `HOMELAB_KNOWN_HOSTS` and `DEPLOY_TARGET`. The key, `github-actions:aski:20261113-env`, works only from tailnet addresses and only runs the receiver; rotate it by 2027-02-13. |
-| Backups | `/srv/apps/projects/aski/operations/backup.sh` (from `ops/backup.sh`). Before each release the receiver runs it with `--local-only`: a `pg_dump -Fc` that `pg_restore --list` must read, plus a SHA-256 manifest of the image files, in `/srv/apps/data/aski/backups`. `aski-backup.timer` runs it nightly at 04:20 without `--local-only`, adding an encrypted restic snapshot (tag `aski`: dump, manifest, image files, runtime configuration, Compose baseline and profile) to Kvant's `/mnt/data2/backups/nuc/restic`, kept 30 days; the shared NUC job prunes the repository. Local files older than 30 days are deleted. |
+| Backups | `/srv/apps/projects/aski/operations/backup.sh` (from `ops/backup.sh`). Before each release the receiver runs it with `--local-only`: a `pg_dump -Fc` that `pg_restore --list` must read, plus a SHA-256 manifest of the image files, in `/srv/apps/data/aski/backups`. `aski-backup.timer` runs it nightly at 04:20 without `--local-only`, adding an encrypted restic snapshot (tag `aski`: dump, manifest, image files, runtime configuration, Compose baseline and profile) to the backup host's restic repository (set by `ASKI_RESTIC_REPO`, with the sftp key in `ASKI_SFTP_KEY`), kept 30 days; the shared production server job prunes the repository. Local files older than 30 days are deleted. |
 
-A release builds and smoke-tests both images, sends them to the receiver, which accepts them only when their revision is Gitea's current `main` (Kvant mirrors GitHub within minutes), runs the local backup, activates both, checks that the public `/` and `/about/` match the web image's files and that `/api/readyz` and `/api/session` answer, and restores the previous images if any check fails. Each deployment's receipt and exact rollback command are under `/srv/apps/aski/deploy/state/releases/`. A rollback restores images only; migrations only add tables and indexes, so an older API runs against the newer schema.
+A release builds and smoke-tests both images, sends them to the receiver, which accepts them only when their revision is Gitea's current `main` (development host mirrors GitHub within minutes), runs the local backup, activates both, checks that the public `/` and `/about/` match the web image's files and that `/api/readyz` and `/api/session` answer, and restores the previous images if any check fails. Each deployment's receipt and exact rollback command are under `/srv/apps/aski/deploy/state/releases/`. A rollback restores images only; migrations only add tables and indexes, so an older API runs against the newer schema.
 
-To withdraw accounts but keep the site, stop `aski-api-1`: `/api/` then answers 503 and the studio hides sign-in. To withdraw the site, remove the aski import from the Almaz Caddyfile and reload Caddy, then stop the containers with the Compose command in a receipt.
+To withdraw accounts but keep the site, stop `aski-api-1`: `/api/` then answers 503 and the studio hides sign-in. To withdraw the site, remove the aski import from the edge server Caddyfile and reload Caddy, then stop the containers with the Compose command in a receipt.
 
 To restore the database, start a new PostgreSQL container on an empty directory, `pg_restore` the chosen dump into it, check row counts and the deletion journal, then switch `aski-postgres-1` to that directory. Never restore over the running database.
 
 ## Observed inventory
 
-NUC's maintained host briefing identifies the existing application/ingress split and recent off-host backup recovery. Live readback found `/srv/apps/AGENTS.md`, application roots under `/srv/apps/projects/`, Docker Compose 5.7.0, 164 GiB free on `/srv`, and running SUBCULT frontend/API, Node applications and independent PostgreSQL 16/17 containers. The current SUBCULT frontend binds `10.0.0.56:3011`, while the API binds port 3012. Existing container names, images and ports were inspected without reading credentials.
+The production server's maintained host briefing identifies the existing application/ingress split and recent off-host backup recovery. Live readback found `/srv/apps/AGENTS.md`, application roots under `/srv/apps/projects/`, Docker Compose 5.7.0, 164 GiB free on `/srv`, and running SUBCULT frontend/API, Node applications and independent PostgreSQL 16/17 containers. The current SUBCULT frontend binds `192.0.2.56:3011`, while the API binds port 3012. Existing container names, images and ports were inspected without reading credentials.
 
-Port 3095 was not listening during this session. Recommend `10.0.0.56:3095` as the future edge-only web bind and `https://aski.subcult.tv` as the public origin. Neither is reserved or published by this PR. Confirm port ownership, DNS, Caddy routing and firewall admission from Almaz immediately before provisioning. Database and artifact services receive no host ports. Do not change existing fleet services to make room.
+Port 3095 was not listening during this session. Recommend `192.0.2.56:3095` as the future edge-only web bind and `https://aski.subcult.tv` as the public origin. Neither is reserved or published by this PR. Confirm port ownership, DNS, Caddy routing and firewall admission from edge server immediately before provisioning. Database and artifact services receive no host ports. Do not change existing fleet services to make room.
 
 ## Configuration and ownership
 
@@ -71,7 +71,7 @@ Rollback the application by switching to the previous exact image/release manife
 
 ## Reproduce the bounded rehearsal
 
-From a checkout on NUC, with the existing Docker image available:
+From a checkout on the production server, with the existing Docker image available:
 
 ```sh
 python3 ops/rehearse_recovery.py --image postgres:17-alpine --output /tmp/aski-recovery-results.json

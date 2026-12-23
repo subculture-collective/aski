@@ -30,7 +30,7 @@ Desktop, tablet, and phone provide the same core capabilities. Adapt the control
 
 The selected visual approach is an expressive creative tool: bold colors, playful interface typography, and prominent animated previews.
 
-Use the [Studio reference library](https://subcult.tv/admin/studio/references) and its supporting studies to develop the identity. The library's local sources are under `studio/references/` in the `subcult-tv` repository on Kvant. Studio owns brand masters, guides, and tokens. This repository owns the product interface and its implementation.
+Use the [Studio reference library](https://subcult.tv/admin/studio/references) and its supporting studies to develop the identity. The library's local sources are under `studio/references/` in the `subcult-tv` repository on the development host. Studio owns brand masters, guides, and tokens. This repository owns the product interface and its implementation.
 
 The selected system is Ink Arcade / Lilac. The owner requested simpler copy and a distinctive replacement font, then approved the rendered Fraunces/Atkinson pairing. Canonical guides, tokens, masters, licenses and manifest hashes are in `subcult-tv/studio/brands/aski/`, tracked by [Studio PR #122](https://git.subcult.tv/subculture-collective/subcult-tv/pulls/122). Product integration remains a separate roadmap step.
 
