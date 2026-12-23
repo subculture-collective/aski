@@ -1,8 +1,8 @@
 name: Deploy
 run-name: Deploy ${{ github.sha }}
 
-# Deploys main to NUC (https://aski.subcult.tv). The job joins the tailnet as tag:github-ci and uses the
-# production environment's deploy key, which NUC accepts only from tailnet addresses and only for the aski
+# Deploys main to the production server (https://aski.subcult.tv). The job joins the tailnet as tag:github-ci and uses the
+# production environment's deploy key, which the production server accepts only from tailnet addresses and only for the aski
 # fleet-deploy receiver: it can receive this repository's web and API images, deploy the current main and
 # nothing else. PostgreSQL is not part of a release. See docs/runtime-recovery.md.
 'on':
@@ -61,7 +61,7 @@ jobs:
           image="fleet-deploy/aski/api:$DEPLOY_REVISION"
           docker build --target api --label "org.opencontainers.image.revision=$DEPLOY_REVISION" \
             --label "org.opencontainers.image.source=https://git.subcult.tv/subculture-collective/aski" -t "$image" .
-          # The sources load under the release runtime; the database checks run on NUC after activation.
+          # The sources load under the release runtime; the database checks run on the production server after activation.
           docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true --entrypoint node "$image" \
             -e "await import('./server/account.ts'); await import('./server/artifacts.ts'); console.log('API modules load')"
       - name: Join the tailnet
@@ -71,12 +71,12 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:github-ci
           version: 1.104.7
-          # The tailnet DNS server (10.0.0.200) is unreachable from hosted runners.
+          # The tailnet DNS server is unreachable from hosted runners.
           args: --accept-dns=false
       - name: Stop accepting subnet routes
         # The Tailscale action always passes --accept-routes, and tailscale up refuses a second
-        # --accept-routes flag, so it is turned off after the join. Accepting Almaz's 10.0.0.0/24
-        # captured hosted runners' DNS server (10.0.0.2), so container builds and runs lost DNS
+        # --accept-routes flag, so it is turned off after the join. Accepting the private subnet
+        # captured hosted runners' DNS server, so container builds and runs lost DNS
         # (2026-12-01 to 12-04). Deploys reach hosts by tailnet address. The action's retry loop
         # exits 0 even when every join fails, so this step also fails unless the node is running.
         shell: bash
@@ -114,7 +114,7 @@ jobs:
           d="$RUNNER_TEMP/deploy"
           ssh_args=(-F /dev/null -i "$d/key" -o ControlPath=none -o ControlMaster=no -o BatchMode=yes -o IdentitiesOnly=yes
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o ConnectTimeout=15 "$TARGET")
-          # The receiver deploys only Gitea's current main. Kvant copies GitHub to Gitea within minutes,
+          # The receiver deploys only Gitea's current main. A mirror job copies GitHub to Gitea within minutes,
           # so wait while the revision has not arrived.
           for service in web api; do
             for attempt in $(seq 1 20); do

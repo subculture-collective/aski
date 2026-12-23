@@ -2,7 +2,7 @@ name: Mirror
 
 # github.com/subculture-collective/aski is canonical. Every branch and tag is copied to the Gitea
 # repository; branches deleted here are deleted there too. The personal copy (onnwee/aski) is kept
-# current by Kvant's github-canonical-mirror timer, not by this workflow.
+# current by a mirror timer, not by this workflow.
 on:
   push:
   delete:
